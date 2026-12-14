@@ -45,13 +45,12 @@
 | `DARK_MODE` | `1` | 暗黑主题 Web 界面 |
 | `KEEP_APP_RUNNING` | `1` | 自动保持应用运行 |
 
-## 四仓库自动发布（GitHub Actions）
+## 三仓库自动发布（GitHub Actions）
 
-在 GitHub 仓库 `Settings -> Secrets and variables -> Actions` 配置以下 Secrets 后，推送 `main` 或在 Actions 页面手动触发即可一次构建双版本并发推送至 **GHCR + Docker Hub + 腾讯云 TCR + 阿里云 ACR**（未配置对应 Secrets 的仓库会自动跳过）：
+在 GitHub 仓库 `Settings -> Secrets and variables -> Actions` 配置以下 Secrets 后，推送 `main` 或在 Actions 页面手动触发即可一次构建双版本并推送至 **GHCR + Docker Hub + 阿里云 ACR**（未配置对应 Secrets 的仓库会自动跳过）：
 
 | 目标仓库 | 需配置的 Secrets | 说明 |
 |---|---|---|
 | **GHCR** (`ghcr.io`) | 无需配置 | 自动使用内置 `GITHUB_TOKEN` |
 | **Docker Hub** | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Token 在 Docker Hub Account Settings → Personal access tokens 生成 |
-| **腾讯云 TCR** | `TCR_USERNAME`, `TCR_PASSWORD`, `TCR_NAMESPACE`（可选 `TCR_REGISTRY`，默认 `ccr.ccs.tencentyun.com`） | 腾讯云 TCR 个人版控制台创建命名空间与访问凭证 |
 | **阿里云 ACR** | `ACR_USERNAME`, `ACR_PASSWORD`, `ACR_NAMESPACE`（可选 `ACR_REGISTRY`，默认 `registry.cn-hangzhou.aliyuncs.com`） | 阿里云容器镜像服务个人版控制台创建命名空间与固定密码 |
