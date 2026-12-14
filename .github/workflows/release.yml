@@ -1,0 +1,143 @@
+name: Build and Push 115life-docker (KasmVNC & noVNC)
+
+on:
+  workflow_dispatch:
+    inputs:
+      life_version:
+        description: "115Life Linux .deb version (e.g. 37.2.2)"
+        required: true
+        default: "37.2.2"
+      push_latest:
+        description: "Also update :latest / :kasmvnc / :novnc tags"
+        type: boolean
+        default: true
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+
+env:
+  IMAGE_NAME: 115life-docker
+  DEFAULT_LIFE_VERSION: "37.2.2"
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - name: kasmvnc
+            dockerfile: Dockerfile.kasmvnc
+            is_default: true
+          - name: novnc
+            dockerfile: Dockerfile.novnc
+            is_default: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          VERSION="${{ github.event.inputs.life_version }}"
+          if [ -z "$VERSION" ]; then
+            VERSION="${{ env.DEFAULT_LIFE_VERSION }}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR (ghcr.io)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Login to Docker Hub
+        if: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Login to Tencent Cloud TCR
+        if: ${{ secrets.TCR_USERNAME != '' && secrets.TCR_PASSWORD != '' && secrets.TCR_NAMESPACE != '' }}
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.TCR_REGISTRY || 'ccr.ccs.tencentyun.com' }}
+          username: ${{ secrets.TCR_USERNAME }}
+          password: ${{ secrets.TCR_PASSWORD }}
+
+      - name: Login to Aliyun ACR
+        if: ${{ secrets.ACR_USERNAME != '' && secrets.ACR_PASSWORD != '' && secrets.ACR_NAMESPACE != '' }}
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.ACR_REGISTRY || 'registry.cn-hangzhou.aliyuncs.com' }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      - name: Build tag list
+        id: tags
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          VAR="${{ matrix.variant.name }}"
+          IS_DEF="${{ matrix.variant.is_default }}"
+          PUSH_LATEST="${{ github.event.inputs.push_latest || 'true' }}"
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMG="${{ env.IMAGE_NAME }}"
+
+          add_repo_tags() {
+            local prefix="$1"
+            TAGS="${TAGS}${prefix}:${VER}-${VAR},"
+            if [ "$PUSH_LATEST" = "true" ]; then
+              TAGS="${TAGS}${prefix}:${VAR},"
+              if [ "$IS_DEF" = "true" ]; then
+                TAGS="${TAGS}${prefix}:${VER},${prefix}:latest,"
+              fi
+            fi
+          }
+
+          TAGS=""
+          # 1. GHCR (always enabled)
+          add_repo_tags "ghcr.io/${OWNER}/${IMG}"
+
+          # 2. Docker Hub
+          if [ -n "${{ secrets.DOCKERHUB_USERNAME }}" ] && [ -n "${{ secrets.DOCKERHUB_TOKEN }}" ]; then
+            DH_USER=$(echo "${{ secrets.DOCKERHUB_USERNAME }}" | tr '[:upper:]' '[:lower:]')
+            add_repo_tags "${DH_USER}/${IMG}"
+          fi
+
+          # 3. Tencent Cloud TCR
+          if [ -n "${{ secrets.TCR_USERNAME }}" ] && [ -n "${{ secrets.TCR_PASSWORD }}" ] && [ -n "${{ secrets.TCR_NAMESPACE }}" ]; then
+            TCR_REG="${{ secrets.TCR_REGISTRY || 'ccr.ccs.tencentyun.com' }}"
+            add_repo_tags "${TCR_REG}/${{ secrets.TCR_NAMESPACE }}/${IMG}"
+          fi
+
+          # 4. Aliyun ACR
+          if [ -n "${{ secrets.ACR_USERNAME }}" ] && [ -n "${{ secrets.ACR_PASSWORD }}" ] && [ -n "${{ secrets.ACR_NAMESPACE }}" ]; then
+            ACR_REG="${{ secrets.ACR_REGISTRY || 'registry.cn-hangzhou.aliyuncs.com' }}"
+            add_repo_tags "${ACR_REG}/${{ secrets.ACR_NAMESPACE }}/${IMG}"
+          fi
+
+          TAGS="${TAGS%,}"
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+          echo "Resolved tags: $TAGS"
+
+      - name: Build and push (${{ matrix.variant.name }})
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.variant.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            LIFE_VERSION=${{ steps.ver.outputs.version }}
+          cache-from: type=gha,scope=${{ matrix.variant.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.variant.name }}

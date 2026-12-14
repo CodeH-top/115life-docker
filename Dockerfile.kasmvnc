@@ -1,0 +1,74 @@
+FROM lscr.io/linuxserver/baseimage-kasmvnc:debianbookworm
+
+ARG LIFE_VERSION=37.2.2
+ARG LIFE_DEB_URL="https://down.115.com/client/115pc/lin/115Life_${LIFE_VERSION}.deb"
+
+LABEL org.opencontainers.image.title="115life-docker (KasmVNC)" \
+      org.opencontainers.image.description="115生活 Linux client in Docker with KasmVNC, kiosk mode, and persistent login state" \
+      org.opencontainers.image.version="${LIFE_VERSION}-kasmvnc"
+
+ENV TITLE="115生活" \
+    TZ="Asia/Shanghai" \
+    LANG="zh_CN.UTF-8" \
+    LC_ALL="zh_CN.UTF-8" \
+    NO_DECOR="true" \
+    NO_FULL="false" \
+    AUTO_RESTART_APP="true" \
+    ENABLE_KIOSK="true" \
+    DOWNLOAD_DIR="/download" \
+    APP_EXTRA_ARGS="" \
+    LIFE_VERSION="${LIFE_VERSION}"
+
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      dbus \
+      dbus-x11 \
+      desktop-file-utils \
+      fonts-noto-cjk \
+      fonts-wqy-microhei \
+      gnome-keyring \
+      libfontconfig1 \
+      libgtk-3-0 \
+      libnotify4 \
+      libsecret-1-0 \
+      libssl3 \
+      libstdc++6 \
+      libva-drm2 \
+      libva2 \
+      libwebkit2gtk-4.1-0 \
+      locales \
+      x11-xserver-utils \
+      xclip \
+      xdg-utils \
+      xdotool \
+      xsel \
+      zlib1g; \
+    sed -i 's/# zh_CN.UTF-8 UTF-8/zh_CN.UTF-8 UTF-8/' /etc/locale.gen; \
+    locale-gen zh_CN.UTF-8; \
+    curl -fsSL -o /tmp/115Life.deb "${LIFE_DEB_URL}"; \
+    apt-get install -y /tmp/115Life.deb; \
+    rm -f /tmp/115Life.deb; \
+    apt-get clean; \
+    rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+
+COPY shared/launch-115life.sh /usr/local/bin/launch-115life.sh
+COPY shared/persist-machine-id.sh /usr/local/bin/persist-machine-id.sh
+COPY shared/fonts-local.conf /etc/fonts/local.conf
+COPY kasmvnc/init-115life.sh /etc/cont-init.d/95-115life-init
+COPY kasmvnc/autostart /defaults/autostart
+COPY kasmvnc/rc.xml /defaults/rc.xml
+COPY kasmvnc/menu.xml /defaults/menu.xml
+
+RUN chmod +x \
+      /usr/local/bin/launch-115life.sh \
+      /usr/local/bin/persist-machine-id.sh \
+      /etc/cont-init.d/95-115life-init; \
+    if [ -f /usr/local/share/kasmvnc/www/dist/main.bundle.js ]; then \
+      sed -i 's/var timeSinceLastActivityInS = (Date.now() - UI.rfb.lastActiveAt)/if (!UI.rfb) return; var timeSinceLastActivityInS = (Date.now() - UI.rfb.lastActiveAt)/' /usr/local/share/kasmvnc/www/dist/main.bundle.js; \
+    fi
+
+EXPOSE 3000 3001
+VOLUME /config /download

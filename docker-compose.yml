@@ -1,0 +1,58 @@
+services:
+  115life-kasmvnc:
+    build:
+      context: .
+      dockerfile: Dockerfile.kasmvnc
+      args:
+        LIFE_VERSION: "37.2.2"
+    image: 115life-docker:37.2.2-kasmvnc
+    container_name: 115life-kasmvnc
+    shm_size: "1gb"
+    environment:
+      - PUID=99
+      - PGID=100
+      - TZ=Asia/Shanghai
+      - LANG=zh_CN.UTF-8
+      - TITLE=115生活
+      - UI_SCALE=
+      - ENABLE_KIOSK=true
+      - AUTO_RESTART_APP=true
+      - DOWNLOAD_DIR=/download
+      - CUSTOM_USER=
+      - PASSWORD=
+    volumes:
+      - ./config-kasmvnc:/config
+      - ./downloads:/download
+    ports:
+      - "1150:3000"
+      - "1151:3001"
+    restart: unless-stopped
+
+  115life-novnc:
+    build:
+      context: .
+      dockerfile: Dockerfile.novnc
+      args:
+        LIFE_VERSION: "37.2.2"
+    image: 115life-docker:37.2.2-novnc
+    container_name: 115life-novnc
+    shm_size: "1gb"
+    environment:
+      - USER_ID=99
+      - GROUP_ID=100
+      - TZ=Asia/Shanghai
+      - LANG=zh_CN.UTF-8
+      - DISPLAY_WIDTH=1920
+      - DISPLAY_HEIGHT=1080
+      - UI_SCALE=
+      - DARK_MODE=1
+      - KEEP_APP_RUNNING=1
+      - VNC_PASSWORD=
+      - DOWNLOAD_DIR=/download
+    volumes:
+      - ./config-novnc:/config
+      - ./downloads:/download
+    ports:
+      - "1152:5800"
+      - "1153:5900"
+    restart: unless-stopped

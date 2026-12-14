@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="115生活">
+    <item label="启动 115生活">
+      <action name="Execute">
+        <command>/usr/local/bin/launch-115life.sh</command>
+      </action>
+    </item>
+  </menu>
+</openbox_menu>

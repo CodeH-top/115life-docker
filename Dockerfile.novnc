@@ -1,0 +1,81 @@
+FROM jlesage/baseimage-gui:debian-12-v4
+
+ARG LIFE_VERSION=37.2.2
+ARG LIFE_DEB_URL="https://down.115.com/client/115pc/lin/115Life_${LIFE_VERSION}.deb"
+
+LABEL org.opencontainers.image.title="115life-docker (noVNC)" \
+      org.opencontainers.image.description="115生活 Linux client in Docker with noVNC, kiosk mode, and persistent login state" \
+      org.opencontainers.image.version="${LIFE_VERSION}-novnc"
+
+ENV APP_NAME="115生活" \
+    TZ="Asia/Shanghai" \
+    LANG="zh_CN.UTF-8" \
+    LC_ALL="zh_CN.UTF-8" \
+    DISPLAY_WIDTH="1920" \
+    DISPLAY_HEIGHT="1080" \
+    DARK_MODE="1" \
+    KEEP_APP_RUNNING="1" \
+    AUTO_RESTART_APP="true" \
+    DOWNLOAD_DIR="/download" \
+    APP_EXTRA_ARGS="" \
+    LIFE_VERSION="${LIFE_VERSION}"
+
+RUN set -eux; \
+    add-pkg \
+      ca-certificates \
+      curl \
+      dbus \
+      dbus-x11 \
+      desktop-file-utils \
+      fonts-noto-cjk \
+      fonts-wqy-microhei \
+      gnome-keyring \
+      libfontconfig1 \
+      libgtk-3-0 \
+      libice6 \
+      libnotify4 \
+      libsecret-1-0 \
+      libsm6 \
+      libssl3 \
+      libstdc++6 \
+      libva-drm2 \
+      libva2 \
+      libwebkit2gtk-4.1-0 \
+      libx11-6 \
+      libxcursor1 \
+      libxext6 \
+      libxi6 \
+      libxrandr2 \
+      libxrender1 \
+      locales \
+      x11-xserver-utils \
+      xclip \
+      xdg-utils \
+      xdotool \
+      xsel \
+      zlib1g; \
+    sed -i 's/# zh_CN.UTF-8 UTF-8/zh_CN.UTF-8 UTF-8/' /etc/locale.gen; \
+    locale-gen zh_CN.UTF-8; \
+    curl -fsSL -o /tmp/115Life.deb "${LIFE_DEB_URL}"; \
+    dpkg-deb -x /tmp/115Life.deb /; \
+    update-desktop-database -q /usr/share/applications || true; \
+    rm -f /tmp/115Life.deb; \
+    rm -rf /tmp/* /var/tmp/*
+
+COPY shared/launch-115life.sh /usr/local/bin/launch-115life.sh
+COPY shared/persist-machine-id.sh /usr/local/bin/persist-machine-id.sh
+COPY shared/fonts-local.conf /etc/fonts/local.conf
+COPY novnc/init-115life.sh /etc/cont-init.d/55-115life-init.sh
+COPY novnc/startapp.sh /startapp.sh
+
+RUN chmod +x \
+      /usr/local/bin/launch-115life.sh \
+      /usr/local/bin/persist-machine-id.sh \
+      /etc/cont-init.d/55-115life-init.sh \
+      /startapp.sh; \
+    if [ -f /usr/share/icons/hicolor/256x256/apps/life115.png ]; then \
+      install_app_icon.sh /usr/share/icons/hicolor/256x256/apps/life115.png || true; \
+    fi
+
+EXPOSE 5800 5900
+VOLUME /config /download
