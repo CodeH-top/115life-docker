@@ -63,56 +63,56 @@ jobs:
           OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           IMG="${{ env.IMAGE_NAME }}"
 
-          add_repo_tags() {
+          gen_tags() {
             local prefix="$1"
-            TAGS="${TAGS}${prefix}:${VER}-${VAR},"
+            local out="${prefix}:${VER}-${VAR}"
             if [ "$PUSH_LATEST" = "true" ]; then
-              TAGS="${TAGS}${prefix}:${VAR},"
+              out="${out},${prefix}:${VAR}"
               if [ "$IS_DEF" = "true" ]; then
-                TAGS="${TAGS}${prefix}:${VER},${prefix}:latest,"
+                out="${out},${prefix}:${VER},${prefix}:latest"
               fi
             fi
+            echo "$out"
           }
 
-          TAGS=""
-          # 1. GHCR (always enabled)
-          add_repo_tags "ghcr.io/${OWNER}/${IMG}"
-
-          # 2. Docker Hub
+          # Primary fast registries: GHCR + Docker Hub
+          PRIMARY_TAGS=$(gen_tags "ghcr.io/${OWNER}/${IMG}")
           HAS_DH="false"
           if [ -n "$DH_USER" ] && [ -n "$DH_TOKEN" ]; then
             HAS_DH="true"
             DH_USER_LOWER=$(echo "$DH_USER" | tr '[:upper:]' '[:lower:]')
-            add_repo_tags "${DH_USER_LOWER}/${IMG}"
+            PRIMARY_TAGS="${PRIMARY_TAGS},$(gen_tags "${DH_USER_LOWER}/${IMG}")"
           fi
 
-          # 3. Tencent Cloud TCR
-          HAS_TCR="false"
-          TCR_REG_VAL="${TCR_REG:-ccr.ccs.tencentyun.com}"
-          if [ -n "$TCR_USER" ] && [ -n "$TCR_PASS" ] && [ -n "$TCR_NS" ]; then
-            HAS_TCR="true"
-            add_repo_tags "${TCR_REG_VAL}/${TCR_NS}/${IMG}"
-          fi
-
-          # 4. Aliyun ACR
+          # Aliyun ACR
           HAS_ACR="false"
           ACR_REG_VAL="${ACR_REG:-registry.cn-hangzhou.aliyuncs.com}"
+          ACR_TAGS=""
           if [ -n "$ACR_USER" ] && [ -n "$ACR_PASS" ] && [ -n "$ACR_NS" ]; then
             HAS_ACR="true"
-            add_repo_tags "${ACR_REG_VAL}/${ACR_NS}/${IMG}"
+            ACR_TAGS=$(gen_tags "${ACR_REG_VAL}/${ACR_NS}/${IMG}")
           fi
 
-          TAGS="${TAGS%,}"
+          # Tencent Cloud TCR
+          HAS_TCR="false"
+          TCR_REG_VAL="${TCR_REG:-ccr.ccs.tencentyun.com}"
+          TCR_TAGS=""
+          if [ -n "$TCR_USER" ] && [ -n "$TCR_PASS" ] && [ -n "$TCR_NS" ]; then
+            HAS_TCR="true"
+            TCR_TAGS=$(gen_tags "${TCR_REG_VAL}/${TCR_NS}/${IMG}")
+          fi
+
           {
             echo "version=$VER"
-            echo "tags=$TAGS"
+            echo "primary_tags=$PRIMARY_TAGS"
             echo "has_dh=$HAS_DH"
-            echo "has_tcr=$HAS_TCR"
-            echo "tcr_reg=$TCR_REG_VAL"
             echo "has_acr=$HAS_ACR"
             echo "acr_reg=$ACR_REG_VAL"
+            echo "acr_tags=$ACR_TAGS"
+            echo "has_tcr=$HAS_TCR"
+            echo "tcr_reg=$TCR_REG_VAL"
+            echo "tcr_tags=$TCR_TAGS"
           } >> "$GITHUB_OUTPUT"
-          echo "Resolved tags: $TAGS"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -131,13 +131,20 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Login to Tencent Cloud TCR
-        if: steps.meta.outputs.has_tcr == 'true'
-        uses: docker/login-action@v3
+      - name: Build and push to GHCR & Docker Hub (${{ matrix.variant.name }})
+        uses: docker/build-push-action@v6
         with:
-          registry: ${{ steps.meta.outputs.tcr_reg }}
-          username: ${{ secrets.TCR_USERNAME }}
-          password: ${{ secrets.TCR_PASSWORD }}
+          context: .
+          file: ${{ matrix.variant.dockerfile }}
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
+          push: true
+          tags: ${{ steps.meta.outputs.primary_tags }}
+          build-args: |
+            LIFE_VERSION=${{ steps.meta.outputs.version }}
+          cache-from: type=gha,scope=${{ matrix.variant.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.variant.name }}
 
       - name: Login to Aliyun ACR
         if: steps.meta.outputs.has_acr == 'true'
@@ -147,15 +154,44 @@ jobs:
           username: ${{ secrets.ACR_USERNAME }}
           password: ${{ secrets.ACR_PASSWORD }}
 
-      - name: Build and push (${{ matrix.variant.name }})
+      - name: Push to Aliyun ACR (${{ matrix.variant.name }})
+        if: steps.meta.outputs.has_acr == 'true'
+        continue-on-error: true
+        timeout-minutes: 15
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ${{ matrix.variant.dockerfile }}
           platforms: linux/amd64
+          provenance: false
+          sbom: false
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ steps.meta.outputs.acr_tags }}
           build-args: |
             LIFE_VERSION=${{ steps.meta.outputs.version }}
           cache-from: type=gha,scope=${{ matrix.variant.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.variant.name }}
+
+      - name: Login to Tencent Cloud TCR
+        if: steps.meta.outputs.has_tcr == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ steps.meta.outputs.tcr_reg }}
+          username: ${{ secrets.TCR_USERNAME }}
+          password: ${{ secrets.TCR_PASSWORD }}
+
+      - name: Push to Tencent Cloud TCR (${{ matrix.variant.name }})
+        if: steps.meta.outputs.has_tcr == 'true'
+        continue-on-error: true
+        timeout-minutes: 15
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.variant.dockerfile }}
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
+          push: true
+          tags: ${{ steps.meta.outputs.tcr_tags }}
+          build-args: |
+            LIFE_VERSION=${{ steps.meta.outputs.version }}
+          cache-from: type=gha,scope=${{ matrix.variant.name }}
